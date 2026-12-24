@@ -1,12 +1,9 @@
-import { readdir, readFile, writeFile, mkdir, stat, rm } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readdir, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { extractName } from './extractName.js'
+import { renderIconFile, renderRootBarrel } from './render.js'
 import { transformSvg } from './transformSvg.js'
 import type { RootPresentationAttrs } from './transformSvg.js'
-
-const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const DEFAULT_ASSETS_DIR = join(REPO_ROOT, 'assets')
 
 export interface IconRecord {
   category: string
@@ -18,17 +15,11 @@ export interface IconRecord {
   rootAttrs: RootPresentationAttrs
 }
 
-export interface CodegenTarget {
-  /** Absolute path to the framework package directory; output goes to <packageDir>/src/icons. */
-  packageDir: string
-  /** Source SVG directory; defaults to the repository's <repo>/assets. */
-  assetsDir?: string
-  /** Output file extension for icon component files, e.g. ".tsx" or ".vue". */
-  extension: string
-  /** Renders the full content of one icon component file from its record. */
-  renderIconFile(record: IconRecord): string
-  /** Renders the root icons barrel written to <packageDir>/src/icons/index.ts; omit to generate no root barrel. */
-  renderRootBarrel?(records: IconRecord[]): string
+export interface CodegenOptions {
+  /** Source SVG directory, with one subdirectory per category. */
+  assetsDir: string
+  /** Output directory. Wiped before every run. */
+  outDir: string
 }
 
 async function listCategories(assetsDir: string): Promise<string[]> {
@@ -78,44 +69,25 @@ async function processCategory(assetsDir: string, category: string): Promise<Ico
 }
 
 async function emitCategory(
-  target: CodegenTarget,
-  outRoot: string,
+  outDir: string,
   category: string,
   records: IconRecord[],
 ): Promise<void> {
-  const outDir = join(outRoot, category)
-  await mkdir(outDir, { recursive: true })
-
+  const categoryDir = join(outDir, category)
+  await mkdir(categoryDir, { recursive: true })
   await Promise.all(
     records.map((record) =>
-      writeFile(
-        join(outDir, `${record.name}${target.extension}`),
-        target.renderIconFile(record),
-        'utf-8',
-      ),
+      writeFile(join(categoryDir, `${record.name}.tsx`), renderIconFile(record), 'utf-8'),
     ),
   )
 }
 
-async function checkExists(p: string): Promise<boolean> {
-  try {
-    await stat(p)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export async function generateIcons(target: CodegenTarget): Promise<void> {
+export async function generateIcons({ assetsDir, outDir }: CodegenOptions): Promise<void> {
   const startedAt = Date.now()
-  const assetsDir = target.assetsDir ?? DEFAULT_ASSETS_DIR
-  const outRoot = join(target.packageDir, 'src', 'icons')
   console.log(`→ Reading source SVGs from ${assetsDir}`)
 
-  if (await checkExists(outRoot)) {
-    await rm(outRoot, { recursive: true, force: true })
-  }
-  await mkdir(outRoot, { recursive: true })
+  await rm(outDir, { recursive: true, force: true })
+  await mkdir(outDir, { recursive: true })
 
   const categories = await listCategories(assetsDir)
   console.log(`→ Found ${categories.length} categories`)
@@ -136,7 +108,7 @@ export async function generateIcons(target: CodegenTarget): Promise<void> {
       componentNames.set(record.componentName, slug)
       allRecords.push(record)
     }
-    await emitCategory(target, outRoot, category, records)
+    await emitCategory(outDir, category, records)
   }
 
   if (errors.length > 0) {
@@ -147,9 +119,7 @@ export async function generateIcons(target: CodegenTarget): Promise<void> {
     )
   }
 
-  if (target.renderRootBarrel) {
-    await writeFile(join(outRoot, 'index.ts'), target.renderRootBarrel(allRecords), 'utf-8')
-  }
+  await writeFile(join(outDir, 'index.ts'), renderRootBarrel(allRecords), 'utf-8')
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(2)
   console.log(

@@ -2,8 +2,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { generateIcons } from '../index'
-import type { CodegenTarget, IconRecord } from '../index'
+import { generateIcons } from '../generate'
 
 /** Minimal valid icon body: single path, currentColor only, no root presentation attrs. */
 const ICON_BODY = '<path d="M1 1h22v22H1z" fill="currentColor"/>'
@@ -17,14 +16,14 @@ function svg(
 
 interface Fixture {
   root: string
-  packageDir: string
+  outDir: string
   assetsDir: string
 }
 
 /** Creates tmp/<cat>/<file>.svg trees: svgs[category][filename] = svg source string. */
 async function makeFixture(svgs: Record<string, Record<string, string>>): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'appica-codegen-'))
-  const packageDir = join(root, 'pkg')
+  const outDir = join(root, 'icons')
   const assetsDir = join(root, 'assets')
   for (const [category, files] of Object.entries(svgs)) {
     const dir = join(assetsDir, category)
@@ -33,17 +32,7 @@ async function makeFixture(svgs: Record<string, Record<string, string>>): Promis
       await writeFile(join(dir, file), source, 'utf-8')
     }
   }
-  return { root, packageDir, assetsDir }
-}
-
-function baseTarget(fixture: Fixture): CodegenTarget {
-  return {
-    packageDir: fixture.packageDir,
-    assetsDir: fixture.assetsDir,
-    extension: '.tsx',
-    renderIconFile: (record) => `${record.componentName}\n`,
-    renderRootBarrel: (records) => records.map((record) => `${record.componentName}\n`).join(''),
-  }
+  return { root, outDir, assetsDir }
 }
 
 describe('generateIcons', () => {
@@ -52,41 +41,31 @@ describe('generateIcons', () => {
       alpha: { 'sun.svg': svg(ICON_BODY) },
       beta: { 'moon.svg': svg(ICON_BODY) },
     })
-    const outRoot = join(fixture.packageDir, 'src', 'icons')
+    const { outDir } = fixture
     try {
-      await mkdir(outRoot, { recursive: true })
-      await writeFile(join(outRoot, 'stale.tsx'), 'stale', 'utf-8')
+      await mkdir(outDir, { recursive: true })
+      await writeFile(join(outDir, 'stale.tsx'), 'stale', 'utf-8')
 
-      await generateIcons(baseTarget(fixture))
+      await generateIcons(fixture)
 
-      await expect(readFile(join(outRoot, 'alpha', 'sun.tsx'), 'utf-8')).resolves.toBe('Sun\n')
-      await expect(readFile(join(outRoot, 'beta', 'moon.tsx'), 'utf-8')).resolves.toBe('Moon\n')
-      await expect(readFile(join(outRoot, 'alpha', 'index.ts'), 'utf-8')).rejects.toThrow()
-      await expect(readFile(join(outRoot, 'beta', 'index.ts'), 'utf-8')).rejects.toThrow()
-      await expect(readFile(join(outRoot, 'index.ts'), 'utf-8')).resolves.toBe('Sun\nMoon\n')
-      await expect(readFile(join(outRoot, 'stale.tsx'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(join(outDir, 'alpha', 'sun.tsx'), 'utf-8')).resolves.toContain(
+        'export { Sun, Sun as SunIcon };',
+      )
+      await expect(readFile(join(outDir, 'beta', 'moon.tsx'), 'utf-8')).resolves.toContain(
+        'export { Moon, Moon as MoonIcon };',
+      )
+      await expect(readFile(join(outDir, 'alpha', 'index.ts'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(join(outDir, 'beta', 'index.ts'), 'utf-8')).rejects.toThrow()
+      await expect(readFile(join(outDir, 'index.ts'), 'utf-8')).resolves.toBe(
+        'export { Sun, SunIcon } from "./alpha/sun.js";\nexport { Moon, MoonIcon } from "./beta/moon.js";\n',
+      )
+      await expect(readFile(join(outDir, 'stale.tsx'), 'utf-8')).rejects.toThrow()
     } finally {
       await rm(fixture.root, { recursive: true, force: true })
     }
   })
 
-  it('writes no root barrel when the target provides no renderer', async () => {
-    const fixture = await makeFixture({
-      alpha: { 'sun.svg': svg(ICON_BODY) },
-    })
-    try {
-      const target = baseTarget(fixture)
-      delete target.renderRootBarrel
-      await generateIcons(target)
-      await expect(
-        readFile(join(fixture.packageDir, 'src', 'icons', 'index.ts'), 'utf-8'),
-      ).rejects.toThrow()
-    } finally {
-      await rm(fixture.root, { recursive: true, force: true })
-    }
-  })
-
-  it('passes full parsed records to the icon renderer', async () => {
+  it('carries the viewBox and root presentation attributes into the component', async () => {
     const fixture = await makeFixture({
       alpha: {
         'line-star.svg': svg(
@@ -95,29 +74,16 @@ describe('generateIcons', () => {
         ),
       },
     })
-    const seen: IconRecord[] = []
     try {
-      const target = baseTarget(fixture)
-      target.renderIconFile = (record) => {
-        seen.push(record)
-        return ''
-      }
-      await generateIcons(target)
-      expect(seen).toHaveLength(1)
-      expect(seen[0]).toMatchObject({
-        category: 'alpha',
-        name: 'line-star',
-        componentName: 'LineStar',
-        aliasName: 'LineStarIcon',
-        viewBox: '0 0 32 32',
-        rootAttrs: {
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: '1.5',
-          strokeLinecap: 'round',
-        },
-      })
-      expect(seen[0].innerSvg).toBe('<path d="M2 2l20 20" stroke="currentColor"/>')
+      await generateIcons(fixture)
+      const source = await readFile(join(fixture.outDir, 'alpha', 'line-star.tsx'), 'utf-8')
+      expect(source).toBe(
+        'import { createIcon } from "../../createIcon.js";\n' +
+          'const LineStar = createIcon("LineStar", "<path d=\\"M2 2l20 20\\" stroke=\\"currentColor\\"/>", ' +
+          '{ viewBox: "0 0 32 32", fill: "none", stroke: "currentColor", strokeWidth: "1.5", strokeLinecap: "round" });\n' +
+          'export { LineStar, LineStar as LineStarIcon };\n' +
+          'export default LineStar;\n',
+      )
     } finally {
       await rm(fixture.root, { recursive: true, force: true })
     }
@@ -131,10 +97,8 @@ describe('generateIcons', () => {
       },
     })
     try {
-      await expect(generateIcons(baseTarget(fixture))).rejects.toThrow(
-        'Failed to process icons in "alpha"',
-      )
-      await expect(generateIcons(baseTarget(fixture))).rejects.toThrow(
+      await expect(generateIcons(fixture)).rejects.toThrow('Failed to process icons in "alpha"')
+      await expect(generateIcons(fixture)).rejects.toThrow(
         'alpha/broken.svg: Source <svg> is missing a viewBox attribute.',
       )
     } finally {
@@ -148,7 +112,7 @@ describe('generateIcons', () => {
       beta: { 'star.svg': svg(ICON_BODY) },
     })
     try {
-      await expect(generateIcons(baseTarget(fixture))).rejects.toThrow(
+      await expect(generateIcons(fixture)).rejects.toThrow(
         '"Star" defined by both alpha/star and beta/star',
       )
     } finally {

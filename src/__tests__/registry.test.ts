@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import * as RootExports from '../index.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const REPO_ROOT = join(__dirname, '..', '..', '..', '..')
+const REPO_ROOT = join(__dirname, '..', '..')
 const ASSETS_DIR = join(REPO_ROOT, 'assets')
 
 const iconModules = import.meta.glob('../icons/*/*.tsx', { eager: true }) as Record<

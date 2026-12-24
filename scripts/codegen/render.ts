@@ -1,10 +1,4 @@
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { generateIcons } from '../../../scripts/codegen/index.js'
-import type { IconRecord } from '../../../scripts/codegen/index.js'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const PACKAGE_DIR = join(__dirname, '..')
+import type { IconRecord } from './generate.js'
 
 const DEFAULT_VIEWBOX = '0 0 24 24'
 
@@ -31,7 +25,8 @@ function buildOptionsLiteral(record: IconRecord): string {
   return `, { ${entries.map(([k, v]) => `${k}: ${v}`).join(', ')} }`
 }
 
-function renderIconFile(record: IconRecord): string {
+/** One component file: the bare export, its `...Icon` alias, and the default. */
+export function renderIconFile(record: IconRecord): string {
   const { componentName, aliasName, innerSvg } = record
   const optionsArg = buildOptionsLiteral(record)
   return (
@@ -44,7 +39,8 @@ function renderIconFile(record: IconRecord): string {
   )
 }
 
-function renderRootBarrel(records: IconRecord[]): string {
+/** The barrel behind the package root, re-exporting every icon. */
+export function renderRootBarrel(records: IconRecord[]): string {
   return (
     records
       .map(
@@ -54,13 +50,3 @@ function renderRootBarrel(records: IconRecord[]): string {
       .join('\n') + '\n'
   )
 }
-
-generateIcons({
-  packageDir: PACKAGE_DIR,
-  extension: '.tsx',
-  renderIconFile,
-  renderRootBarrel,
-}).catch((err) => {
-  console.error(err instanceof Error ? err.message : err)
-  process.exit(1)
-})

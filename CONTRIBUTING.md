@@ -18,49 +18,29 @@ Appica Icons is developed in-house, and we're not accepting feature pull request
 ```sh
 pnpm install
 
-pnpm codegen        # generate components from SVG assets before tests/typechecks
-pnpm typecheck      # type-check all packages
-pnpm test           # run all test suites
-pnpm build          # generate components, then build all packages
+pnpm codegen        # generate components from the SVG assets before tests/typechecks
+pnpm typecheck
+pnpm test
+pnpm build          # generate components, then build the package
 pnpm clean:generated
 pnpm clean:dist
 pnpm format         # format the codebase with Prettier
+pnpm pack:local     # run every release check, then pack a tarball to try in another project
 ```
 
-Generated icon components are not committed. After a fresh clone, run `pnpm codegen` before `pnpm test` or `pnpm typecheck`. For one package, use the corresponding filter, for example `pnpm --filter @appica/icons-react codegen`.
+Generated icon components are not committed. After a fresh clone, run `pnpm codegen` before `pnpm test` or `pnpm typecheck`.
 
 ### How codegen works
 
-Icon components are generated, not hand-written: [`assets/`](./assets) holds the SVG sources, organized by category, and the shared pipeline in [`scripts/codegen/`](./scripts/codegen) parses and validates each source SVG before calling the framework package's render hook to write one component file per icon into its `src/icons/<category>/` directory. Generated files are git-ignored build output (`packages/*/src/icons/` in `.gitignore`) — edit the SVG sources or the codegen scripts, never the generated files. When the target provides a `renderRootBarrel` hook, codegen also writes a single root barrel, `src/icons/index.ts`, that re-exports every icon; category barrels are never created.
+Icon components are generated, not hand-written. [`assets/`](./assets) holds the SVG sources, organized by category, and [`scripts/codegen/`](./scripts/codegen) turns each one into `src/icons/<category>/<name>.tsx`:
 
-#### Adding a new framework package
+- `extractName.ts` derives the component name from the filename.
+- `transformSvg.ts` parses and validates the source SVG.
+- `render.ts` writes the component file and the root barrel, `src/icons/index.ts`, which re-exports every icon. There are no category barrels.
+- `generate.ts` runs the pipeline and fails on an invalid SVG or on 2 icons with the same component name.
 
-1. **Scaffold `packages/<framework>/`** with its package manifest and source files. No further wiring is needed: [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) already includes `packages/*`, so the root `pnpm build`, `pnpm test`, and `pnpm typecheck` (`pnpm -r <script>`) pick the package up automatically, and `.gitignore` already covers its generated output.
-2. **Write a thin `scripts/build.ts`** — the pipeline itself lives in the shared core, so the script only calls `generateIcons(target)` from `../../../scripts/codegen/index.js` (i.e. `scripts/codegen/` at the repo root) and writes into `<packageDir>/src/icons/<category>/`. The target describes only the framework-specific pieces:
-   - `packageDir` — absolute path of the package directory (`assetsDir` defaults to the repo's [`assets/`](./assets)),
-   - `extension` — component file extension, e.g. `".tsx"` or `".vue"`,
-   - `renderIconFile(record)` — full content of one icon component file; `record` provides `category`, `name`, `componentName`, `aliasName`, `innerSvg` (the sanitized SVG body), `viewBox`, and `rootAttrs` (presentation attributes such as `strokeWidth`).
-   - `renderRootBarrel(records)` — optional; when provided, the pipeline writes `src/icons/index.ts` re-exporting every generated icon (`records` provide `category`, `name`, `componentName`, and `aliasName`). Omit it when the package should not expose a package-root icon export.
-3. **Wire codegen and explicit cleanup into package scripts**, mirroring react: `"codegen": "tsx scripts/build.ts"`, `"clean:generated": "rm -rf src/icons"`, and `"clean:dist": "rm -rf dist"`. Run codegen as the first step of `build`; do not add `pretest` or `pretypecheck` hooks.
-4. **Expose generated components through the package root and direct subpaths.** React re-exports its generated `src/icons/index.ts` root barrel from `src/index.ts` (`export * from "./icons/index.js"`), so `import { Bold } from "@appica/icons-react"` resolves, and the same package maps `@appica/icons-react/icons/<category>/<icon>` to matching JavaScript and declaration files under `dist/icons/`.
+Everything under `src/icons/` is git-ignored build output. Edit the SVG sources or the codegen scripts, never the generated files.
 
-[`packages/react/scripts/build.ts`](./packages/react/scripts/build.ts) is the reference implementation — the examples below show only the hooks that differ per framework.
+### Releasing
 
-**Vue** — illustrative (the vue package is planned but not implemented yet; adapt the hooks to the component style you choose):
-
-```ts
-generateIcons({
-  packageDir: PACKAGE_DIR,
-  extension: '.vue',
-  renderIconFile({ innerSvg }) {
-    return (
-      `<script setup lang="ts">\n` +
-      `  const innerSvg = ${JSON.stringify(innerSvg)}\n` +
-      `</script>\n\n` +
-      `<template>\n` +
-      `  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" v-html="innerSvg" />\n` +
-      `</template>\n`
-    )
-  },
-})
-```
+Releases are tagged `vX.Y.Z` (tags up to 1.1.0 use the older `react@X.Y.Z` form). Add the release notes to [CHANGELOG.md](./CHANGELOG.md) first: the GitHub release takes its notes from there.

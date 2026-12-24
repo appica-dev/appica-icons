@@ -1,25 +1,93 @@
 {
-  "name": "appica-icons",
-  "private": true,
+  "name": "@appica/icons-react",
+  "version": "1.1.1",
+  "description": "React icon library with 5,000+ tree-shakeable SVG components. Works on its own or with Appica UI.",
+  "license": "MIT",
+  "homepage": "https://appica.dev/ui/icons",
+  "author": {
+    "name": "Appica",
+    "url": "https://appica.dev"
+  },
+  "keywords": [
+    "icons",
+    "icon",
+    "svg",
+    "react",
+    "react-components",
+    "typescript",
+    "ui-icons",
+    "appica",
+    "ui-components"
+  ],
+  "type": "module",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
   "packageManager": "pnpm@11.8.0",
   "engines": {
-    "node": ">=20.0.0",
-    "pnpm": ">=9.0.0"
+    "node": ">=20.0.0"
   },
+  "bugs": {
+    "url": "https://github.com/appica-dev/appica-icons/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/appica-dev/appica-icons.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./icons/*": {
+      "types": "./dist/icons/*.d.ts",
+      "import": "./dist/icons/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "codegen": "pnpm -r codegen",
-    "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
-    "test": "vitest run && pnpm -r test",
-    "clean:generated": "pnpm -r clean:generated",
-    "clean:dist": "pnpm -r clean:dist",
+    "clean:generated": "rm -rf src/icons",
+    "clean:dist": "rm -rf dist",
+    "codegen": "tsx scripts/codegen/index.ts",
+    "build": "pnpm run codegen && pnpm run build:lib",
+    "build:lib": "tsup && tsc --emitDeclarationOnly -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "pack:react": "pnpm --filter @appica/icons-react run release:check && pnpm --filter @appica/icons-react exec pnpm pack --config.ignore-scripts=true",
-    "release": "pnpm --filter @appica/icons-react publish"
+    "release:check": "pnpm run clean:generated && pnpm run clean:dist && pnpm run codegen && pnpm run typecheck && pnpm run test && pnpm run build:lib",
+    "pack:local": "pnpm run release:check && pnpm pack --config.ignore-scripts=true",
+    "prepublishOnly": "pnpm run release:check",
+    "release": "pnpm publish"
   },
   "devDependencies": {
-    "prettier": "^3.9.9",
-    "vitest": "^5.0.1"
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "jsdom": "^31.3.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   }
 }
